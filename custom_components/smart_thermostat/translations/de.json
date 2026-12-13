@@ -43,11 +43,15 @@
             "name": "Erweiterte Optionen",
             "description": "Zusätzliche Einstellungen für das Thermostat.",
             "data": {
+              "precision": "Temperaturpräzision",
+              "target_temp_step": "Schrittweite des Sollwerts",
               "hot_tolerance": "Toleranz oben",
               "cold_tolerance": "Toleranz unten",
               "initial_hvac_mode": "Initialer HVAC-Modus"
             },
             "data_description": {
+              "precision": "Temperaturrundung und Anzeigeauflösung der Climate-Entität.",
+              "target_temp_step": "Schrittweite zur Anpassung des Sollwerts.",
               "hot_tolerance": "Hysteresse oberhalb des Sollwerts.",
               "cold_tolerance": "Hysterese unterhalb des Sollwerts.",
               "initial_hvac_mode": "Initialer Status des Thermostats."
@@ -75,13 +79,14 @@
         }
       },
       "pid": {
-        "title": "PID-Regler",
-        "description": "PID-Reglergewinne und PWM-Perioden konfigurieren.",
+        "title": "PID-Regler (Heizen)",
+        "description": "PID-Reglergewinne und PWM-Perioden für den Heizbetrieb konfigurieren.",
         "data": {
           "kp": "Proportionalverstärkung (Kp)",
           "ki": "Integralverstärkung (Ki)",
           "kd": "Differentialverstärkung (Kd)",
           "ke": "Außenkompensationsgewinn (Ke)",
+          "error_deadband": "Temperaturfehler-Totband",
           "pwm": "PWM-Periode",
           "keep_alive": "Keep-Alive-Intervall",
           "derivative_filter": "Differenzial-Filterzeitkonstante",
@@ -89,6 +94,7 @@
         },
         "data_description": {
           "ke": "Verstärkung angewendet auf die Differenz zwischen Soll- und Außentemperatur.",
+          "error_deadband": "Totband um den Sollwert, in dem der Temperaturfehler als Null behandelt wird, um Oszillationen zu vermeiden.",
           "pwm": "Volle Zykluszeit für die Pulsweitenmodulationsregelung (erforderlich, auf 0 setzen für analoge Aktoren wie Ventile, Thermostate...).",
           "keep_alive": "Sendet regelmäßig Steuerbefehle an den Aktor.",
           "derivative_filter": "Zeitkonstante (tau) für den EMA-Tiefpassfilter auf dem Differenzialanteil zur Glättung des Sensorrauschens (0 zum Deaktivieren).",
@@ -111,9 +117,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "PID-Regler (Kühlen)",
+        "description": "Spezifische PID-Gewinne und PWM-Periode für den Kühlmodus konfigurieren (Leer lassen, um Werte vom Heizbetrieb zu übernehmen).",
+        "data": {
+          "kp_cool": "Proportionalverstärkung (Kp Kühlen)",
+          "ki_cool": "Integralverstärkung (Ki Kühlen)",
+          "kd_cool": "Differentialverstärkung (Kd Kühlen)",
+          "ke_cool": "Außenkompensationsgewinn (Ke Kühlen)",
+          "pwm_cool": "PWM-Periode (Kühlen)"
+        },
+        "data_description": {
+          "kp_cool": "Leer lassen, um den Kp-Wert vom Heizbetrieb zu verwenden.",
+          "ki_cool": "Leer lassen, um den Ki-Wert vom Heizbetrieb zu verwenden.",
+          "kd_cool": "Leer lassen, um den Kd-Wert vom Heizbetrieb zu verwenden.",
+          "ke_cool": "Leer lassen, um den Ke-Wert vom Heizbetrieb zu verwenden.",
+          "pwm_cool": "Leer lassen, um die PWM-Periode vom Heizbetrieb zu verwenden."
+        }
+      },
       "advanced": {
-        "title": "Erweiterte Einstellungen",
-        "description": "Zyklusschutz, Ausgangsgrenzen und Sicherheitsverhalten.",
+        "title": "Erweiterte Einstellungen (Heizen)",
+        "description": "Zyklusschutz, Ausgangsgrenzen und Sicherheitsverhalten für den Heizbetrieb.",
         "data": {
           "output_precision": "Ausgangspräzision",
           "output_min": "Minimaler Ausgang",
@@ -143,6 +167,8 @@
               "output_safety": "Sicherheitsausgangswert",
               "invert_heater": "Aktorpolarität umkehren",
               "force_off_state": "Aktor erzwingen auszuschalten, wenn Thermostat AUS ist",
+              "overshoot_protection": "Überschreitungsschutz",
+              "output_deadband": "Aktor-Ausgangstotband",
               "debug": "Debug-Modus"
             },
             "data_description": {
@@ -152,7 +178,43 @@
               "output_safety": "Ausgangsprozentsatz, der angewendet wird, wenn der Sensor blockiert oder nicht verfügbar ist.",
               "invert_heater": "Aktivieren, wenn der Aktor ausgeschaltet werden muss, um zu heizen (z. B. inverses Relais).",
               "force_off_state": "Stellt sicher, dass der Aktor physisch ausgeschaltet wird, wenn der HVAC-Modus AUS ist.",
+              "overshoot_protection": "Umgeht die Mindesteinschaltdauer, wenn die Soll-Temperatur überschritten wird und der Steuerausgang Null ist.",
+              "output_deadband": "Mindeständerung, die erforderlich ist, bevor ein neuer Befehl an analoge Aktoren gesendet wird, um den Verschleiß zu reduzieren.",
               "debug": "Debug-Modus aktivieren."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Erweiterte Einstellungen (Kühlen)",
+        "description": "Zyklusschutz und Ausgangsgrenzen für den Kühlmodus (Leer lassen, um Werte vom Heizbetrieb zu übernehmen).",
+        "data": {
+          "output_min_cool": "Minimaler Ausgang (Kühlen)",
+          "output_max_cool": "Maximaler Ausgang (Kühlen)",
+          "out_clamp_low_cool": "Ausgangsklemme niedrig (Kühlen)",
+          "out_clamp_high_cool": "Ausgangsklemme hoch (Kühlen)",
+          "min_cycle_duration_cool": "Mindestzyklusdauer (Kühlen)",
+          "min_off_cycle_duration_cool": "Mindestausschaltzeit (Kühlen)"
+        },
+        "data_description": {
+          "output_min_cool": "Leer lassen, um den minimalen Ausgang vom Heizbetrieb zu verwenden.",
+          "output_max_cool": "Leer lassen, um den maximalen Ausgang vom Heizbetrieb zu verwenden.",
+          "out_clamp_low_cool": "Leer lassen, um den unteren Ausgangsklemmwert vom Heizbetrieb zu verwenden.",
+          "out_clamp_high_cool": "Leer lassen, um den oberen Ausgangsklemmwert vom Heizbetrieb zu verwenden.",
+          "min_cycle_duration_cool": "Leer lassen, um die Mindestzyklusdauer vom Heizbetrieb zu verwenden.",
+          "min_off_cycle_duration_cool": "Leer lassen, um die Mindestausschaltzeit vom Heizbetrieb zu verwenden."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Erweiterte Optionen (Kühlen)",
+            "description": "Erweiterte Parameter für den Kühlmodus.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Mindestzyklusdauer (PID AUS, Kühlen)",
+              "min_off_cycle_duration_pid_off_cool": "Mindestausschaltzeit (PID AUS, Kühlen)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Leer lassen, um die Mindestzyklusdauer bei deaktiviertem PID vom Heizbetrieb zu verwenden.",
+              "min_off_cycle_duration_pid_off_cool": "Leer lassen, um die Mindestausschaltzeit bei deaktiviertem PID vom Heizbetrieb zu verwenden."
             }
           }
         }
@@ -203,11 +265,15 @@
             "name": "Erweiterte Optionen",
             "description": "Zusätzliche Einstellungen für das Thermostat.",
             "data": {
+              "precision": "Temperaturpräzision",
+              "target_temp_step": "Schrittweite des Sollwerts",
               "hot_tolerance": "Toleranz oben",
               "cold_tolerance": "Toleranz unten",
               "initial_hvac_mode": "Initialer HVAC-Modus"
             },
             "data_description": {
+              "precision": "Temperaturrundung und Anzeigeauflösung der Climate-Entität.",
+              "target_temp_step": "Schrittweite zur Anpassung des Sollwerts.",
               "hot_tolerance": "Hysteresse oberhalb des Sollwerts.",
               "cold_tolerance": "Hysterese unterhalb des Sollwerts.",
               "initial_hvac_mode": "Initialer Status des Thermostats."
@@ -235,13 +301,14 @@
         }
       },
       "pid": {
-        "title": "PID-Regler",
-        "description": "PID-Reglergewinne und PWM-Perioden konfigurieren.",
+        "title": "PID-Regler (Heizen)",
+        "description": "PID-Reglergewinne und PWM-Perioden für den Heizbetrieb konfigurieren.",
         "data": {
           "kp": "Proportionalverstärkung (Kp)",
           "ki": "Integralverstärkung (Ki)",
           "kd": "Differentialverstärkung (Kd)",
           "ke": "Außenkompensationsgewinn (Ke)",
+          "error_deadband": "Temperaturfehler-Totband",
           "pwm": "PWM-Periode",
           "keep_alive": "Keep-Alive-Intervall",
           "derivative_filter": "Differenzial-Filterzeitkonstante",
@@ -249,6 +316,7 @@
         },
         "data_description": {
           "ke": "Verstärkung angewendet auf die Differenz zwischen Soll- und Außentemperatur.",
+          "error_deadband": "Totband um den Sollwert, in dem der Temperaturfehler als Null behandelt wird, um Oszillationen zu vermeiden.",
           "pwm": "Volle Zykluszeit für die Pulsweitenmodulationsregelung (erforderlich, auf 0 setzen für analoge Aktoren wie Ventile, Thermostate...).",
           "keep_alive": "Sendet regelmäßig Steuerbefehle an den Aktor.",
           "derivative_filter": "Zeitkonstante (tau) für den EMA-Tiefpassfilter auf dem Differenzialanteil zur Glättung des Sensorrauschens (0 zum Deaktivieren).",
@@ -271,9 +339,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "PID-Regler (Kühlen)",
+        "description": "Spezifische PID-Gewinne und PWM-Periode für den Kühlmodus konfigurieren (Leer lassen, um Werte vom Heizbetrieb zu übernehmen).",
+        "data": {
+          "kp_cool": "Proportionalverstärkung (Kp Kühlen)",
+          "ki_cool": "Integralverstärkung (Ki Kühlen)",
+          "kd_cool": "Differentialverstärkung (Kd Kühlen)",
+          "ke_cool": "Außenkompensationsgewinn (Ke Kühlen)",
+          "pwm_cool": "PWM-Periode (Kühlen)"
+        },
+        "data_description": {
+          "kp_cool": "Leer lassen, um den Kp-Wert vom Heizbetrieb zu verwenden.",
+          "ki_cool": "Leer lassen, um den Ki-Wert vom Heizbetrieb zu verwenden.",
+          "kd_cool": "Leer lassen, um den Kd-Wert vom Heizbetrieb zu verwenden.",
+          "ke_cool": "Leer lassen, um den Ke-Wert vom Heizbetrieb zu verwenden.",
+          "pwm_cool": "Leer lassen, um die PWM-Periode vom Heizbetrieb zu verwenden."
+        }
+      },
       "advanced": {
-        "title": "Erweiterte Einstellungen",
-        "description": "Zyklusschutz, Ausgangsgrenzen und Sicherheitsverhalten.",
+        "title": "Erweiterte Einstellungen (Heizen)",
+        "description": "Zyklusschutz, Ausgangsgrenzen und Sicherheitsverhalten für den Heizbetrieb.",
         "data": {
           "output_precision": "Ausgangspräzision",
           "output_min": "Minimaler Ausgang",
@@ -303,6 +389,8 @@
               "output_safety": "Sicherheitsausgangswert",
               "invert_heater": "Aktorpolarität umkehren",
               "force_off_state": "Aktor erzwingen auszuschalten, wenn Thermostat AUS ist",
+              "overshoot_protection": "Überschreitungsschutz",
+              "output_deadband": "Aktor-Ausgangstotband",
               "debug": "Debug-Modus"
             },
             "data_description": {
@@ -312,7 +400,43 @@
               "output_safety": "Ausgangsprozentsatz, der angewendet wird, wenn der Sensor blockiert oder nicht verfügbar ist.",
               "invert_heater": "Aktivieren, wenn der Aktor ausgeschaltet werden muss, um zu heizen (z. B. inverses Relais).",
               "force_off_state": "Stellt sicher, dass der Aktor physisch ausgeschaltet wird, wenn der HVAC-Modus AUS ist.",
+              "overshoot_protection": "Umgeht die Mindesteinschaltdauer, wenn die Soll-Temperatur überschritten wird und der Steuerausgang Null ist.",
+              "output_deadband": "Mindeständerung, die erforderlich ist, bevor ein neuer Befehl an analoge Aktoren gesendet wird, um den Verschleiß zu reduzieren.",
               "debug": "Debug-Modus aktivieren."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Erweiterte Einstellungen (Kühlen)",
+        "description": "Zyklusschutz und Ausgangsgrenzen für den Kühlmodus (Leer lassen, um Werte vom Heizbetrieb zu übernehmen).",
+        "data": {
+          "output_min_cool": "Minimaler Ausgang (Kühlen)",
+          "output_max_cool": "Maximaler Ausgang (Kühlen)",
+          "out_clamp_low_cool": "Ausgangsklemme niedrig (Kühlen)",
+          "out_clamp_high_cool": "Ausgangsklemme hoch (Kühlen)",
+          "min_cycle_duration_cool": "Mindestzyklusdauer (Kühlen)",
+          "min_off_cycle_duration_cool": "Mindestausschaltzeit (Kühlen)"
+        },
+        "data_description": {
+          "output_min_cool": "Leer lassen, um den minimalen Ausgang vom Heizbetrieb zu verwenden.",
+          "output_max_cool": "Leer lassen, um den maximalen Ausgang vom Heizbetrieb zu verwenden.",
+          "out_clamp_low_cool": "Leer lassen, um den unteren Ausgangsklemmwert vom Heizbetrieb zu verwenden.",
+          "out_clamp_high_cool": "Leer lassen, um den oberen Ausgangsklemmwert vom Heizbetrieb zu verwenden.",
+          "min_cycle_duration_cool": "Leer lassen, um die Mindestzyklusdauer vom Heizbetrieb zu verwenden.",
+          "min_off_cycle_duration_cool": "Leer lassen, um die Mindestausschaltzeit vom Heizbetrieb zu verwenden."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Erweiterte Optionen (Kühlen)",
+            "description": "Erweiterte Parameter für den Kühlmodus.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Mindestzyklusdauer (PID AUS, Kühlen)",
+              "min_off_cycle_duration_pid_off_cool": "Mindestausschaltzeit (PID AUS, Kühlen)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Leer lassen, um die Mindestzyklusdauer bei deaktiviertem PID vom Heizbetrieb zu verwenden.",
+              "min_off_cycle_duration_pid_off_cool": "Leer lassen, um die Mindestausschaltzeit bei deaktiviertem PID vom Heizbetrieb zu verwenden."
             }
           }
         }

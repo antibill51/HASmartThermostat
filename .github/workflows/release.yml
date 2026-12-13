@@ -7,11 +7,15 @@ on:
 jobs:
   update-manifest:
     runs-on: ubuntu-latest
+    if: "!github.event.release.prerelease"
     permissions:
       contents: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.target_commitish }}
+          token: ${{ secrets.RELEASE_TOKEN }}
 
       - name: Update manifest.json version
         run: |
@@ -21,8 +25,8 @@ jobs:
 
       - name: Commit and push changes
         run: |
-          git config local user.email "action@github.com"
-          git config local user.name "GitHub Action"
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
           git add custom_components/smart_thermostat/manifest.json
           git commit -m "chore(release): bump manifest version to ${{ github.ref_name }}"
           git push

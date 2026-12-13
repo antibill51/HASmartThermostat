@@ -43,11 +43,15 @@
             "name": "Opzioni avanzate",
             "description": "Parametri aggiuntivi per il termostato.",
             "data": {
+              "precision": "Precisione della temperatura",
+              "target_temp_step": "Incremento temperatura impostata",
               "hot_tolerance": "Tolleranza alta",
               "cold_tolerance": "Tolleranza bassa",
               "initial_hvac_mode": "Modalità HVAC iniziale"
             },
             "data_description": {
+              "precision": "Arrotondamento della temperatura e risoluzione di visualizzazione dell'entità climate.",
+              "target_temp_step": "Passo di regolazione della temperatura impostata.",
               "hot_tolerance": "Isteresi sopra il setpoint.",
               "cold_tolerance": "Isteresi sotto il setpoint.",
               "initial_hvac_mode": "Stato iniziale del termostato."
@@ -75,13 +79,14 @@
         }
       },
       "pid": {
-        "title": "Controllo PID",
-        "description": "Configura i guadagni PID e il periodo PWM.",
+        "title": "Controllo PID (Riscaldamento)",
+        "description": "Configura i guadagni PID e il periodo PWM per il riscaldamento.",
         "data": {
           "kp": "Guadagno Proporzionale (Kp)",
           "ki": "Guadagno Integrale (Ki)",
           "kd": "Guadagno Derivativo (Kd)",
           "ke": "Guadagno Compensazione Esterna (Ke)",
+          "error_deadband": "Banda morta errore temperatura",
           "pwm": "Periodo PWM",
           "keep_alive": "Intervallo Keep-alive",
           "derivative_filter": "Costante di tempo filtro derivativo",
@@ -89,6 +94,7 @@
         },
         "data_description": {
           "ke": "Guadagno applicato alla differenza tra temperatura impostata ed esterna.",
+          "error_deadband": "Banda morta attorno al setpoint in cui l'errore di temperatura è considerato zero per evitare oscillazioni del PID.",
           "pwm": "Tempo di ciclo completo per la regolazione PWM (obbligatorio, impostare a 0 per attuatori analogici come valvole, termostati...).",
           "keep_alive": "Invia periodicamente il comando all'attuatore.",
           "derivative_filter": "Costante di tempo (tau) per il filtro passa-basso EMA applicato al termine derivativo per smussare il rumore del sensore (0 per disabilitare).",
@@ -111,9 +117,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "Controllo PID (Raffreddamento)",
+        "description": "Configura i guadagni PID e il periodo PWM dedicati alla modalità raffreddamento (Lascia vuoto per ereditare i valori del riscaldamento).",
+        "data": {
+          "kp_cool": "Guadagno Proporzionale (Kp Cool)",
+          "ki_cool": "Guadagno Integrale (Ki Cool)",
+          "kd_cool": "Guadagno Derivativo (Kd Cool)",
+          "ke_cool": "Guadagno Compensazione Esterna (Ke Cool)",
+          "pwm_cool": "Periodo PWM (Raffreddamento)"
+        },
+        "data_description": {
+          "kp_cool": "Lascia vuoto per utilizzare il valore Kp del riscaldamento.",
+          "ki_cool": "Lascia vuoto per utilizzare il valore Ki del riscaldamento.",
+          "kd_cool": "Lascia vuoto per utilizzare il valore Kd del riscaldamento.",
+          "ke_cool": "Lascia vuoto per utilizzare il valore Ke del riscaldamento.",
+          "pwm_cool": "Lascia vuoto per utilizzare il periodo PWM del riscaldamento."
+        }
+      },
       "advanced": {
-        "title": "Impostazioni Avanzate",
-        "description": "Protezione cicli, limiti di uscita e sicurezza.",
+        "title": "Impostazioni Avanzate (Riscaldamento)",
+        "description": "Protezione cicli, limiti di uscita e sicurezza per il riscaldamento.",
         "data": {
           "output_precision": "Precisione di uscita",
           "output_min": "Uscita minima",
@@ -143,6 +167,8 @@
               "output_safety": "Valore di sicurezza di uscita",
               "invert_heater": "Inverti polarità attuatore",
               "force_off_state": "Forza lo spegnimento dell'attuatore quando il termostato è OFF",
+              "overshoot_protection": "Protezione dal superamento (Overshoot)",
+              "output_deadband": "Soglia di variazione attuatore",
               "debug": "Modalità debug"
             },
             "data_description": {
@@ -152,7 +178,43 @@
               "output_safety": "Percentuale di uscita applicata quando il sensore è bloccato o non disponibile.",
               "invert_heater": "Attiva se l'attuatore deve essere spento per riscaldare (es. relè invertito).",
               "force_off_state": "Garantisce che l'attuatore sia spento quando la modalità HVAC è OFF.",
+              "overshoot_protection": "Bypassa la durata minima di accensione se la temperatura supera il setpoint mentre l'uscita di controllo è zero.",
+              "output_deadband": "Variazione minima richiesta prima di inviare un nuovo comando agli attuatori analogici per ridurre l'usura meccanica.",
               "debug": "Attiva la modalità di debug."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Impostazioni Avanzate (Raffreddamento)",
+        "description": "Protezione cicli e limiti di uscita per la modalità raffreddamento (Lascia vuoto per ereditare i valori del riscaldamento).",
+        "data": {
+          "output_min_cool": "Uscita minima (Raffreddamento)",
+          "output_max_cool": "Uscita massima (Raffreddamento)",
+          "out_clamp_low_cool": "Clamp di uscita basso (Raffreddamento)",
+          "out_clamp_high_cool": "Clamp di uscita alto (Raffreddamento)",
+          "min_cycle_duration_cool": "Durata minima ciclo (Raffreddamento)",
+          "min_off_cycle_duration_cool": "Durata minima arresto (Raffreddamento)"
+        },
+        "data_description": {
+          "output_min_cool": "Lascia vuoto per utilizzare l'uscita minima del riscaldamento.",
+          "output_max_cool": "Lascia vuoto per utilizzare l'uscita massima del riscaldamento.",
+          "out_clamp_low_cool": "Lascia vuoto per utilizzare la soglia bassa del riscaldamento.",
+          "out_clamp_high_cool": "Lascia vuoto per utilizzare la soglia alta del riscaldamento.",
+          "min_cycle_duration_cool": "Lascia vuoto per utilizzare la durata minima del ciclo del riscaldamento.",
+          "min_off_cycle_duration_cool": "Lascia vuoto per utilizzare la durata minima dell'arresto del riscaldamento."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Opzioni avanzate (Raffreddamento)",
+            "description": "Parametri avanzati per la modalità raffreddamento.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Durata minima ciclo (PID OFF, Raffreddamento)",
+              "min_off_cycle_duration_pid_off_cool": "Durata minima arresto (PID OFF, Raffreddamento)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Lascia vuoto per utilizzare la durata minima del ciclo (PID OFF) del riscaldamento.",
+              "min_off_cycle_duration_pid_off_cool": "Lascia vuoto per utilizzare la durata minima dell'arresto (PID OFF) del riscaldamento."
             }
           }
         }
@@ -203,11 +265,15 @@
             "name": "Opzioni avanzate",
             "description": "Parametri aggiuntivi per il termostato.",
             "data": {
+              "precision": "Precisione della temperatura",
+              "target_temp_step": "Incremento temperatura impostata",
               "hot_tolerance": "Tolleranza alta",
               "cold_tolerance": "Tolleranza bassa",
               "initial_hvac_mode": "Modalità HVAC iniziale"
             },
             "data_description": {
+              "precision": "Arrotondamento della temperatura e risoluzione di visualizzazione dell'entità climate.",
+              "target_temp_step": "Passo di regolazione della temperatura impostata.",
               "hot_tolerance": "Isteresi sopra il setpoint.",
               "cold_tolerance": "Isteresi sotto il setpoint.",
               "initial_hvac_mode": "Stato iniziale del termostato."
@@ -235,13 +301,14 @@
         }
       },
       "pid": {
-        "title": "Controllo PID",
-        "description": "Configura i guadagni PID e il periodo PWM.",
+        "title": "Controllo PID (Riscaldamento)",
+        "description": "Configura i guadagni PID e il periodo PWM per il riscaldamento.",
         "data": {
           "kp": "Guadagno Proporzionale (Kp)",
           "ki": "Guadagno Integrale (Ki)",
           "kd": "Guadagno Derivativo (Kd)",
           "ke": "Guadagno Compensazione Esterna (Ke)",
+          "error_deadband": "Banda morta errore temperatura",
           "pwm": "Periodo PWM",
           "keep_alive": "Intervallo Keep-alive",
           "derivative_filter": "Costante di tempo filtro derivativo",
@@ -249,6 +316,7 @@
         },
         "data_description": {
           "ke": "Guadagno applicato alla differenza tra temperatura impostata ed esterna.",
+          "error_deadband": "Banda morta attorno al setpoint in cui l'errore di temperatura è considerato zero per evitare oscillazioni del PID.",
           "pwm": "Tempo di ciclo completo per la regolazione PWM (obbligatorio, impostare a 0 per attuatori analogici come valvole, termostati...).",
           "keep_alive": "Invia periodicamente il comando all'attuatore.",
           "derivative_filter": "Costante di tempo (tau) per il filtro passa-basso EMA applicato al termine derivativo per smussare il rumore del sensore (0 per disabilitare).",
@@ -271,9 +339,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "Controllo PID (Raffreddamento)",
+        "description": "Configura i guadagni PID e il periodo PWM dedicati alla modalità raffreddamento (Lascia vuoto per ereditare i valori del riscaldamento).",
+        "data": {
+          "kp_cool": "Guadagno Proporzionale (Kp Cool)",
+          "ki_cool": "Guadagno Integrale (Ki Cool)",
+          "kd_cool": "Guadagno Derivativo (Kd Cool)",
+          "ke_cool": "Guadagno Compensazione Esterna (Ke Cool)",
+          "pwm_cool": "Periodo PWM (Raffreddamento)"
+        },
+        "data_description": {
+          "kp_cool": "Lascia vuoto per utilizzare il valore Kp del riscaldamento.",
+          "ki_cool": "Lascia vuoto per utilizzare il valore Ki del riscaldamento.",
+          "kd_cool": "Lascia vuoto per utilizzare il valore Kd del riscaldamento.",
+          "ke_cool": "Lascia vuoto per utilizzare il valore Ke del riscaldamento.",
+          "pwm_cool": "Lascia vuoto per utilizzare il periodo PWM del riscaldamento."
+        }
+      },
       "advanced": {
-        "title": "Impostazioni Avanzate",
-        "description": "Protezione cicli, limiti di uscita e sicurezza.",
+        "title": "Impostazioni Avanzate (Riscaldamento)",
+        "description": "Protezione cicli, limiti di uscita e sicurezza per il riscaldamento.",
         "data": {
           "output_precision": "Precisione di uscita",
           "output_min": "Uscita minima",
@@ -303,6 +389,8 @@
               "output_safety": "Valore di sicurezza di uscita",
               "invert_heater": "Inverti polarità attuatore",
               "force_off_state": "Forza lo spegnimento dell'attuatore quando il termostato è OFF",
+              "overshoot_protection": "Protezione dal superamento (Overshoot)",
+              "output_deadband": "Soglia di variazione attuatore",
               "debug": "Modalità debug"
             },
             "data_description": {
@@ -312,7 +400,43 @@
               "output_safety": "Percentuale di uscita applicata quando il sensore è bloccato o non disponibile.",
               "invert_heater": "Attiva se l'attuatore deve essere spento per riscaldare (es. relè invertito).",
               "force_off_state": "Garantisce che l'attuatore sia spento quando la modalità HVAC è OFF.",
+              "overshoot_protection": "Bypassa la durata minima di accensione se la temperatura supera il setpoint mentre l'uscita di controllo è zero.",
+              "output_deadband": "Variazione minima richiesta prima di inviare un nuovo comando agli attuatori analogici per ridurre l'usura meccanica.",
               "debug": "Attiva la modalità di debug."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Impostazioni Avanzate (Raffreddamento)",
+        "description": "Protezione cicli e limiti di uscita per la modalità raffreddamento (Lascia vuoto per ereditare i valori del riscaldamento).",
+        "data": {
+          "output_min_cool": "Uscita minima (Raffreddamento)",
+          "output_max_cool": "Uscita massima (Raffreddamento)",
+          "out_clamp_low_cool": "Clamp di uscita basso (Raffreddamento)",
+          "out_clamp_high_cool": "Clamp di uscita alto (Raffreddamento)",
+          "min_cycle_duration_cool": "Durata minima ciclo (Raffreddamento)",
+          "min_off_cycle_duration_cool": "Durata minima arresto (Raffreddamento)"
+        },
+        "data_description": {
+          "output_min_cool": "Lascia vuoto per utilizzare l'uscita minima del riscaldamento.",
+          "output_max_cool": "Lascia vuoto per utilizzare l'uscita massima del riscaldamento.",
+          "out_clamp_low_cool": "Lascia vuoto per utilizzare la soglia bassa del riscaldamento.",
+          "out_clamp_high_cool": "Lascia vuoto per utilizzare la soglia alta del riscaldamento.",
+          "min_cycle_duration_cool": "Lascia vuoto per utilizzare la durata minima del ciclo del riscaldamento.",
+          "min_off_cycle_duration_cool": "Lascia vuoto per utilizzare la durata minima dell'arresto del riscaldamento."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Opzioni avanzate (Raffreddamento)",
+            "description": "Parametri avanzati per la modalità raffreddamento.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Durata minima ciclo (PID OFF, Raffreddamento)",
+              "min_off_cycle_duration_pid_off_cool": "Durata minima arresto (PID OFF, Raffreddamento)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Lascia vuoto per utilizzare la durata minima del ciclo (PID OFF) del riscaldamento.",
+              "min_off_cycle_duration_pid_off_cool": "Lascia vuoto per utilizzare la durata minima dell'arresto (PID OFF) del riscaldamento."
             }
           }
         }

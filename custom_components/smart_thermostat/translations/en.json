@@ -43,11 +43,15 @@
             "name": "Advanced Options",
             "description": "Additional settings for the thermostat.",
             "data": {
+              "precision": "Temperature Precision",
+              "target_temp_step": "Target Temperature Step",
               "hot_tolerance": "Hot Tolerance",
               "cold_tolerance": "Cold Tolerance",
               "initial_hvac_mode": "Initial HVAC Mode"
             },
             "data_description": {
+              "precision": "Temperature rounding and display resolution for the climate entity",
+              "target_temp_step": "Target temperature adjustment step",
               "hot_tolerance": "Hysteresis above setpoint.",
               "cold_tolerance": "Hysteresis below setpoint.",
               "initial_hvac_mode": "Initial state of the thermostat."
@@ -75,13 +79,14 @@
         }
       },
       "pid": {
-        "title": "PID Controller",
-        "description": "Configure PID controller gains and PWM period.",
+        "title": "PID Controller (Heating)",
+        "description": "Configure PID controller gains and PWM period for heating.",
         "data": {
           "kp": "Proportional Gain (Kp)",
           "ki": "Integral Gain (Ki)",
           "kd": "Derivative Gain (Kd)",
           "ke": "Outdoor Compensation Gain (Ke)",
+          "error_deadband": "Temperature Error Deadband",
           "pwm": "PWM Period",
           "keep_alive": "Keep-alive Interval",
           "derivative_filter": "Derivative Filter Time Constant",
@@ -89,6 +94,7 @@
         },
         "data_description": {
           "ke": "Gain applied to the difference between target and outdoor temperature.",
+          "error_deadband": "Deadband around setpoint where temperature error is treated as zero to prevent hunting and PID oscillations.",
           "pwm": "Full cycle time for pulse-width modulation regulation (required, set to 0 for analog actuators such as valves, thermostats...).",
           "keep_alive": "Periodically re-sends command to the actuator.",
           "derivative_filter": "Time constant (tau) for the low-pass EMA filter applied to the derivative term to smooth sensor noise (set to 0 to disable).",
@@ -111,9 +117,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "PID Controller (Cooling)",
+        "description": "Configure dedicated PID gains and PWM period for cooling mode (Leave blank to inherit heating values).",
+        "data": {
+          "kp_cool": "Proportional Gain (Kp Cool)",
+          "ki_cool": "Integral Gain (Ki Cool)",
+          "kd_cool": "Derivative Gain (Kd Cool)",
+          "ke_cool": "Outdoor Compensation Gain (Ke Cool)",
+          "pwm_cool": "PWM Period (Cooling)"
+        },
+        "data_description": {
+          "kp_cool": "Leave blank to use heating Kp value.",
+          "ki_cool": "Leave blank to use heating Ki value.",
+          "kd_cool": "Leave blank to use heating Kd value.",
+          "ke_cool": "Leave blank to use heating Ke value.",
+          "pwm_cool": "Leave blank to use heating PWM period."
+        }
+      },
       "advanced": {
-        "title": "Advanced Settings",
-        "description": "Cycle protection, output limits, and safety behavior.",
+        "title": "Advanced Settings (Heating)",
+        "description": "Cycle protection, output limits, and safety behavior for heating.",
         "data": {
           "output_precision": "Output Precision",
           "output_min": "Minimum Output",
@@ -143,6 +167,8 @@
               "output_safety": "Safety Output Value",
               "invert_heater": "Invert Actuator Polarity",
               "force_off_state": "Force Actuator Off When Thermostat is Off",
+              "overshoot_protection": "Overshoot Protection",
+              "output_deadband": "Actuator Output Deadband",
               "debug": "Debug Mode"
             },
             "data_description": {
@@ -152,7 +178,43 @@
               "output_safety": "Output percentage applied if sensor is stalled or offline.",
               "invert_heater": "Enable if the actuator must be turned off to heat (e.g., inverted relay).",
               "force_off_state": "Ensures actuator is physically turned off when HVAC mode is OFF.",
+              "overshoot_protection": "Bypasses minimum ON cycle duration if target temperature is exceeded while control output is zero.",
+              "output_deadband": "Minimum change required before sending a new command to analog actuators to reduce wear.",
               "debug": "Enable debug logging."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Advanced Settings (Cooling)",
+        "description": "Cycle protection and output limits for cooling mode (Leave blank to inherit heating values).",
+        "data": {
+          "output_min_cool": "Minimum Output (Cooling)",
+          "output_max_cool": "Maximum Output (Cooling)",
+          "out_clamp_low_cool": "Output Clamp Low (Cooling)",
+          "out_clamp_high_cool": "Output Clamp High (Cooling)",
+          "min_cycle_duration_cool": "Minimum Cycle Duration (Cooling)",
+          "min_off_cycle_duration_cool": "Minimum Off Cycle Duration (Cooling)"
+        },
+        "data_description": {
+          "output_min_cool": "Leave blank to use heating minimum output.",
+          "output_max_cool": "Leave blank to use heating maximum output.",
+          "out_clamp_low_cool": "Leave blank to use heating clamp low value.",
+          "out_clamp_high_cool": "Leave blank to use heating clamp high value.",
+          "min_cycle_duration_cool": "Leave blank to use heating minimum cycle duration.",
+          "min_off_cycle_duration_cool": "Leave blank to use heating minimum off cycle duration."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Advanced Options (Cooling)",
+            "description": "Advanced parameters for cooling mode.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Minimum Cycle Duration (PID OFF, Cooling)",
+              "min_off_cycle_duration_pid_off_cool": "Minimum Off Cycle Duration (PID OFF, Cooling)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Leave blank to use heating minimum cycle duration when PID is disabled.",
+              "min_off_cycle_duration_pid_off_cool": "Leave blank to use heating minimum off cycle duration when PID is disabled."
             }
           }
         }
@@ -203,11 +265,15 @@
             "name": "Advanced Options",
             "description": "Additional settings for the thermostat.",
             "data": {
+              "precision": "Temperature Precision",
+              "target_temp_step": "Target Temperature Step",
               "hot_tolerance": "Hot Tolerance",
               "cold_tolerance": "Cold Tolerance",
               "initial_hvac_mode": "Initial HVAC Mode"
             },
             "data_description": {
+              "precision": "Temperature rounding and display resolution for the climate entity",
+              "target_temp_step": "Target temperature adjustment step",
               "hot_tolerance": "Hysteresis above setpoint.",
               "cold_tolerance": "Hysteresis below setpoint.",
               "initial_hvac_mode": "Initial state of the thermostat."
@@ -235,13 +301,14 @@
         }
       },
       "pid": {
-        "title": "PID Controller",
-        "description": "Configure PID controller gains and PWM period.",
+        "title": "PID Controller (Heating)",
+        "description": "Configure PID controller gains and PWM period for heating.",
         "data": {
           "kp": "Proportional Gain (Kp)",
           "ki": "Integral Gain (Ki)",
           "kd": "Derivative Gain (Kd)",
           "ke": "Outdoor Compensation Gain (Ke)",
+          "error_deadband": "Temperature Error Deadband",
           "pwm": "PWM Period",
           "keep_alive": "Keep-alive Interval",
           "derivative_filter": "Derivative Filter Time Constant",
@@ -249,6 +316,7 @@
         },
         "data_description": {
           "ke": "Gain applied to the difference between target and outdoor temperature.",
+          "error_deadband": "Deadband around setpoint where temperature error is treated as zero to prevent hunting and PID oscillations.",
           "pwm": "Full cycle time for pulse-width modulation regulation (required, set to 0 for analog actuators such as valves, thermostats...).",
           "keep_alive": "Periodically re-sends command to the actuator.",
           "derivative_filter": "Time constant (tau) for the low-pass EMA filter applied to the derivative term to smooth sensor noise (set to 0 to disable).",
@@ -271,9 +339,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "PID Controller (Cooling)",
+        "description": "Configure dedicated PID gains and PWM period for cooling mode (Leave blank to inherit heating values).",
+        "data": {
+          "kp_cool": "Proportional Gain (Kp Cool)",
+          "ki_cool": "Integral Gain (Ki Cool)",
+          "kd_cool": "Derivative Gain (Kd Cool)",
+          "ke_cool": "Outdoor Compensation Gain (Ke Cool)",
+          "pwm_cool": "PWM Period (Cooling)"
+        },
+        "data_description": {
+          "kp_cool": "Leave blank to use heating Kp value.",
+          "ki_cool": "Leave blank to use heating Ki value.",
+          "kd_cool": "Leave blank to use heating Kd value.",
+          "ke_cool": "Leave blank to use heating Ke value.",
+          "pwm_cool": "Leave blank to use heating PWM period."
+        }
+      },
       "advanced": {
-        "title": "Advanced Settings",
-        "description": "Cycle protection, output limits, and safety behavior.",
+        "title": "Advanced Settings (Heating)",
+        "description": "Cycle protection, output limits, and safety behavior for heating.",
         "data": {
           "output_precision": "Output Precision",
           "output_min": "Minimum Output",
@@ -303,6 +389,8 @@
               "output_safety": "Safety Output Value",
               "invert_heater": "Invert Actuator Polarity",
               "force_off_state": "Force Actuator Off When Thermostat is Off",
+              "overshoot_protection": "Overshoot Protection",
+              "output_deadband": "Actuator Output Deadband",
               "debug": "Debug Mode"
             },
             "data_description": {
@@ -312,7 +400,43 @@
               "output_safety": "Output percentage applied if sensor is stalled or offline.",
               "invert_heater": "Enable if the actuator must be turned off to heat (e.g., inverted relay).",
               "force_off_state": "Ensures actuator is physically turned off when HVAC mode is OFF.",
+              "overshoot_protection": "Bypasses minimum ON cycle duration if target temperature is exceeded while control output is zero.",
+              "output_deadband": "Minimum change required before sending a new command to analog actuators to reduce wear.",
               "debug": "Enable debug logging."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Advanced Settings (Cooling)",
+        "description": "Cycle protection and output limits for cooling mode (Leave blank to inherit heating values).",
+        "data": {
+          "output_min_cool": "Minimum Output (Cooling)",
+          "output_max_cool": "Maximum Output (Cooling)",
+          "out_clamp_low_cool": "Output Clamp Low (Cooling)",
+          "out_clamp_high_cool": "Output Clamp High (Cooling)",
+          "min_cycle_duration_cool": "Minimum Cycle Duration (Cooling)",
+          "min_off_cycle_duration_cool": "Minimum Off Cycle Duration (Cooling)"
+        },
+        "data_description": {
+          "output_min_cool": "Leave blank to use heating minimum output.",
+          "output_max_cool": "Leave blank to use heating maximum output.",
+          "out_clamp_low_cool": "Leave blank to use heating clamp low value.",
+          "out_clamp_high_cool": "Leave blank to use heating clamp high value.",
+          "min_cycle_duration_cool": "Leave blank to use heating minimum cycle duration.",
+          "min_off_cycle_duration_cool": "Leave blank to use heating minimum off cycle duration."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Advanced Options (Cooling)",
+            "description": "Advanced parameters for cooling mode.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Minimum Cycle Duration (PID OFF, Cooling)",
+              "min_off_cycle_duration_pid_off_cool": "Minimum Off Cycle Duration (PID OFF, Cooling)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Leave blank to use heating minimum cycle duration when PID is disabled.",
+              "min_off_cycle_duration_pid_off_cool": "Leave blank to use heating minimum off cycle duration when PID is disabled."
             }
           }
         }

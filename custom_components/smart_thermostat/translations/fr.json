@@ -18,7 +18,7 @@
           "ac_mode": "Mode climatisation / refroidissement"
         },
         "data_description": {
-          "name": "Nom affiché pour l'entité climate dans Home Assistant.",
+          "name": "Nom affiché pour l'entité thermostat dans Home Assistant.",
           "heater": "Commutateur, vanne, lumière ou entité number contrôlant le chauffage (Obligatoire).",
           "target_sensor": "Capteur mesurant la température de la pièce (Obligatoire).",
           "cooler": "Actionneur optionnel utilisé en mode refroidissement.",
@@ -43,11 +43,15 @@
             "name": "Options avancées",
             "description": "Paramètres supplémentaires pour le thermostat.",
             "data": {
+              "precision": "Précision de la température",
+              "target_temp_step": "Pas de réglage de la température",
               "hot_tolerance": "Tolérance haute",
               "cold_tolerance": "Tolérance basse",
               "initial_hvac_mode": "Mode HVAC initial"
             },
             "data_description": {
+              "precision": "Arrondi de la température et résolution d'affichage de l'entité thermostat.",
+              "target_temp_step": "Incrément de réglage de la température cible.",
               "hot_tolerance": "Hystérésis au-dessus de la consigne.",
               "cold_tolerance": "Hystérésis en dessous de la consigne.",
               "initial_hvac_mode": "Etat initial du thermostat"
@@ -75,13 +79,14 @@
         }
       },
       "pid": {
-        "title": "Contrôleur PID",
-        "description": "Ajustez les gains du contrôleur PID et la période PWM.",
+        "title": "Contrôleur PID (Chauffage)",
+        "description": "Ajustez les gains du contrôleur PID et la période PWM pour le chauffage.",
         "data": {
           "kp": "Gain Proportionnel (Kp)",
           "ki": "Gain Intégral (Ki)",
           "kd": "Gain Dérivé (Kd)",
           "ke": "Gain Compensation Extérieure (Ke)",
+          "error_deadband": "Zone morte d'erreur de température",
           "pwm": "Période PWM",
           "keep_alive": "Intervalle Keep-alive",
           "derivative_filter": "Constante de temps du filtre dérivé",
@@ -89,6 +94,7 @@
         },
         "data_description": {
           "ke": "Coefficient appliqué à la différence entre la consigne et la température extérieure.",
+          "error_deadband": "Plage autour de la consigne où l'erreur de température est considérée comme nulle pour éviter les oscillations.",
           "pwm": "Temps de cycle complet pour la régulation en largeur d'impulsion (obligatoire, mettre 0 pour des actionneurs analogiques type vanne, thermostats...).",
           "keep_alive": "Renvoie la commande à l'actionneur à intervalle régulier.",
           "derivative_filter": "Constante de temps (tau) du filtre passe-bas EMA appliqué au terme dérivé pour lisser le bruit du capteur (0 pour désactiver).",
@@ -111,9 +117,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "Contrôleur PID (Refroidissement)",
+        "description": "Ajustez les gains PID et la période PWM dédiés au mode refroidissement (Laissez vide pour hériter des valeurs du chauffage).",
+        "data": {
+          "kp_cool": "Gain Proportionnel (Kp Froid)",
+          "ki_cool": "Gain Intégral (Ki Froid)",
+          "kd_cool": "Gain Dérivé (Kd Froid)",
+          "ke_cool": "Gain Compensation Extérieure (Ke Froid)",
+          "pwm_cool": "Période PWM (Refroidissement)"
+        },
+        "data_description": {
+          "kp_cool": "Laissez vide pour utiliser la valeur Kp du chauffage.",
+          "ki_cool": "Laissez vide pour utiliser la valeur Ki du chauffage.",
+          "kd_cool": "Laissez vide pour utiliser la valeur Kd du chauffage.",
+          "ke_cool": "Laissez vide pour utiliser la valeur Ke du chauffage.",
+          "pwm_cool": "Laissez vide pour utiliser la période PWM du chauffage."
+        }
+      },
       "advanced": {
-        "title": "Paramètres Avancés",
-        "description": "Protection de cycle, limites de sortie et sécurité.",
+        "title": "Paramètres Avancés (Chauffage)",
+        "description": "Protection de cycle, limites de sortie et sécurité pour le chauffage.",
         "data": {
           "output_precision": "Précision de la sortie",
           "output_min": "Sortie minimale",
@@ -143,6 +167,8 @@
               "output_safety": "Valeur de sécurité de sortie",
               "invert_heater": "Inverser la polarité de l'actionneur",
               "force_off_state": "Forcer l'extinction de l'actionneur quand le thermostat est à OFF",
+              "overshoot_protection": "Protection contre les dépassements (Overshoot)",
+              "output_deadband": "Seuil de variation d'actionneur",
               "debug": "Mode débogage"
             },
             "data_description": {
@@ -152,7 +178,43 @@
               "output_safety": "Pourcentage de sortie appliqué si le capteur est bloqué/hors-ligne.",
               "invert_heater": "Activez si l'actionneur doit être éteint pour chauffer (ex: relais inversé).",
               "force_off_state": "S'assure que l'actionneur est physiquement éteint lorsque le mode HVAC est OFF.",
+              "overshoot_protection": "Ignore la durée minimale de marche si la température dépasse la consigne alors que la sortie de commande est nulle.",
+              "output_deadband": "Variation minimale requise avant d'envoyer une nouvelle commande aux actionneurs analogiques afin de réduire l'usure.",
               "debug": "Active le mode débogage."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Paramètres Avancés (Refroidissement)",
+        "description": "Protection de cycle et limites de sortie pour le mode refroidissement (Laissez vide pour hériter des valeurs du chauffage).",
+        "data": {
+          "output_min_cool": "Sortie minimale (Refroidissement)",
+          "output_max_cool": "Sortie maximale (Refroidissement)",
+          "out_clamp_low_cool": "Clamp de sortie bas (Refroidissement)",
+          "out_clamp_high_cool": "Clamp de sortie haut (Refroidissement)",
+          "min_cycle_duration_cool": "Durée minimale de cycle (Refroidissement)",
+          "min_off_cycle_duration_cool": "Durée minimale d'arrêt (Refroidissement)"
+        },
+        "data_description": {
+          "output_min_cool": "Laissez vide pour utiliser la sortie minimale du chauffage.",
+          "output_max_cool": "Laissez vide pour utiliser la sortie maximale du chauffage.",
+          "out_clamp_low_cool": "Laissez vide pour utiliser la limite basse du chauffage.",
+          "out_clamp_high_cool": "Laissez vide pour utiliser la limite haute du chauffage.",
+          "min_cycle_duration_cool": "Laissez vide pour utiliser la durée minimale de cycle du chauffage.",
+          "min_off_cycle_duration_cool": "Laissez vide pour utiliser la durée minimale d'arrêt du chauffage."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Options avancées (Refroidissement)",
+            "description": "Paramètres avancés pour le mode refroidissement.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Durée minimale de cycle (PID OFF, Froid)",
+              "min_off_cycle_duration_pid_off_cool": "Durée minimale d'arrêt (PID OFF, Froid)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Laissez vide pour utiliser la durée minimale de cycle (PID OFF) du chauffage.",
+              "min_off_cycle_duration_pid_off_cool": "Laissez vide pour utiliser la durée minimale d'arrêt (PID OFF) du chauffage."
             }
           }
         }
@@ -203,11 +265,15 @@
             "name": "Options avancées",
             "description": "Paramètres supplémentaires pour le thermostat.",
             "data": {
+              "precision": "Précision de la température",
+              "target_temp_step": "Pas de réglage de la température",
               "hot_tolerance": "Tolérance haute",
               "cold_tolerance": "Tolérance basse",
               "initial_hvac_mode": "Mode HVAC initial"
             },
             "data_description": {
+              "precision": "Arrondi de la température et résolution d'affichage de l'entité thermostat.",
+              "target_temp_step": "Incrément de réglage de la température cible.",
               "hot_tolerance": "Hystérésis au-dessus de la consigne.",
               "cold_tolerance": "Hystérésis en dessous de la consigne.",
               "initial_hvac_mode": "Etat initial du thermostat"
@@ -235,13 +301,14 @@
         }
       },
       "pid": {
-        "title": "Contrôleur PID",
-        "description": "Ajustez les gains du contrôleur PID et la période PWM.",
+        "title": "Contrôleur PID (Chauffage)",
+        "description": "Ajustez les gains du contrôleur PID et la période PWM pour le chauffage.",
         "data": {
           "kp": "Gain Proportionnel (Kp)",
           "ki": "Gain Intégral (Ki)",
           "kd": "Gain Dérivé (Kd)",
           "ke": "Gain Compensation Extérieure (Ke)",
+          "error_deadband": "Zone morte d'erreur de température",
           "pwm": "Période PWM",
           "keep_alive": "Intervalle Keep-alive",
           "derivative_filter": "Constante de temps du filtre dérivé",
@@ -249,6 +316,7 @@
         },
         "data_description": {
           "ke": "Coefficient appliqué à la différence entre la consigne et la température extérieure.",
+          "error_deadband": "Plage autour de la consigne où l'erreur de température est considérée comme nulle pour éviter les oscillations.",
           "pwm": "Temps de cycle complet pour la régulation en largeur d'impulsion (obligatoire, mettre 0 pour des actionneurs analogiques type vanne, thermostats...).",
           "keep_alive": "Renvoie la commande à l'actionneur à intervalle régulier.",
           "derivative_filter": "Constante de temps (tau) du filtre passe-bas EMA appliqué au terme dérivé pour lisser le bruit du capteur (0 pour désactiver).",
@@ -271,9 +339,27 @@
           }
         }
       },
+      "pid_cool": {
+        "title": "Contrôleur PID (Refroidissement)",
+        "description": "Ajustez les gains PID et la période PWM dédiés au mode refroidissement (Laissez vide pour hériter des valeurs du chauffage).",
+        "data": {
+          "kp_cool": "Gain Proportionnel (Kp Froid)",
+          "ki_cool": "Gain Intégral (Ki Froid)",
+          "kd_cool": "Gain Dérivé (Kd Froid)",
+          "ke_cool": "Gain Compensation Extérieure (Ke Froid)",
+          "pwm_cool": "Période PWM (Refroidissement)"
+        },
+        "data_description": {
+          "kp_cool": "Laissez vide pour utiliser la valeur Kp du chauffage.",
+          "ki_cool": "Laissez vide pour utiliser la valeur Ki du chauffage.",
+          "kd_cool": "Laissez vide pour utiliser la valeur Kd du chauffage.",
+          "ke_cool": "Laissez vide pour utiliser la valeur Ke du chauffage.",
+          "pwm_cool": "Laissez vide pour utiliser la période PWM du chauffage."
+        }
+      },
       "advanced": {
-        "title": "Paramètres Avancés",
-        "description": "Protection de cycle, limites de sortie et sécurité.",
+        "title": "Paramètres Avancés (Chauffage)",
+        "description": "Protection de cycle, limites de sortie et sécurité pour le chauffage.",
         "data": {
           "output_precision": "Précision de la sortie",
           "output_min": "Sortie minimale",
@@ -303,6 +389,8 @@
               "output_safety": "Valeur de sécurité de sortie",
               "invert_heater": "Inverser la polarité de l'actionneur",
               "force_off_state": "Forcer l'extinction de l'actionneur quand le thermostat est à OFF",
+              "overshoot_protection": "Protection contre les dépassements (Overshoot)",
+              "output_deadband": "Seuil de variation d'actionneur",
               "debug": "Mode débogage"
             },
             "data_description": {
@@ -312,7 +400,43 @@
               "output_safety": "Pourcentage de sortie appliqué si le capteur est bloqué/hors-ligne.",
               "invert_heater": "Activez si l'actionneur doit être éteint pour chauffer (ex: relais inversé).",
               "force_off_state": "S'assure que l'actionneur est physiquement éteint lorsque le mode HVAC est OFF.",
+              "overshoot_protection": "Ignore la durée minimale de marche si la température dépasse la consigne alors que la sortie de commande est nulle.",
+              "output_deadband": "Variation minimale requise avant d'envoyer une nouvelle commande aux actionneurs analogiques afin de réduire l'usure.",
               "debug": "Active le mode débogage."
+            }
+          }
+        }
+      },
+      "advanced_cool": {
+        "title": "Paramètres Avancés (Refroidissement)",
+        "description": "Protection de cycle et limites de sortie pour le mode refroidissement (Laissez vide pour hériter des valeurs du chauffage).",
+        "data": {
+          "output_min_cool": "Sortie minimale (Refroidissement)",
+          "output_max_cool": "Sortie maximale (Refroidissement)",
+          "out_clamp_low_cool": "Clamp de sortie bas (Refroidissement)",
+          "out_clamp_high_cool": "Clamp de sortie haut (Refroidissement)",
+          "min_cycle_duration_cool": "Durée minimale de cycle (Refroidissement)",
+          "min_off_cycle_duration_cool": "Durée minimale d'arrêt (Refroidissement)"
+        },
+        "data_description": {
+          "output_min_cool": "Laissez vide pour utiliser la sortie minimale du chauffage.",
+          "output_max_cool": "Laissez vide pour utiliser la sortie maximale du chauffage.",
+          "out_clamp_low_cool": "Laissez vide pour utiliser la limite basse du chauffage.",
+          "out_clamp_high_cool": "Laissez vide pour utiliser la limite haute du chauffage.",
+          "min_cycle_duration_cool": "Laissez vide pour utiliser la durée minimale de cycle du chauffage.",
+          "min_off_cycle_duration_cool": "Laissez vide pour utiliser la durée minimale d'arrêt du chauffage."
+        },
+        "sections": {
+          "advanced_cool_options": {
+            "name": "Options avancées (Refroidissement)",
+            "description": "Paramètres avancés pour le mode refroidissement.",
+            "data": {
+              "min_cycle_duration_pid_off_cool": "Durée minimale de cycle (PID OFF, Froid)",
+              "min_off_cycle_duration_pid_off_cool": "Durée minimale d'arrêt (PID OFF, Froid)"
+            },
+            "data_description": {
+              "min_cycle_duration_pid_off_cool": "Laissez vide pour utiliser la durée minimale de cycle (PID OFF) du chauffage.",
+              "min_off_cycle_duration_pid_off_cool": "Laissez vide pour utiliser la durée minimale d'arrêt (PID OFF) du chauffage."
             }
           }
         }

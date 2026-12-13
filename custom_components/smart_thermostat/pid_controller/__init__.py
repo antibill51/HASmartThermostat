@@ -21,6 +21,8 @@ class PID:
         out_max=float("+inf"),
         sampling_period=0,
         derivative_filter=0,
+        error_deadband=0.0,
+        allow_negative_integral: bool = True,
     ):
         """A proportional-integral-derivative controller.
         :param kp: Proportional coefficient.
@@ -39,6 +41,8 @@ class PID:
         :type sampling_period: float
         :param derivative_filter: Time constant for the derivative filter.
         :type derivative_filter: float
+        :param error_deadband: Temperature error deadband where error is considered as null
+        :type error_deadband: float
         """
         if kp is None:
             raise ValueError("kp must be specified")
@@ -74,6 +78,8 @@ class PID:
         self._external = 0
         self._sampling_period = sampling_period
         self._derivative_filter = derivative_filter
+        self._error_deadband = float(error_deadband)
+        self._allow_negative_integral = allow_negative_integral
 
     @property
     def out_max(self):
@@ -124,7 +130,7 @@ class PID:
     def dt(self):
         return self._dt
 
-    def set_pid_param(self, kp=None, ki=None, kd=None, ke=None):
+    def set_pid_param(self, kp=None, ki=None, kd=None, ke=None, error_deadband=None):
         """Set PID parameters dynamically."""
         if kp is not None and isinstance(kp, (int, float)):
             self._Kp = kp
@@ -134,6 +140,8 @@ class PID:
             self._Kd = kd
         if ke is not None and isinstance(ke, (int, float)):
             self._Ke = ke
+        if error_deadband is not None and isinstance(error_deadband, (int, float)):
+            self._error_deadband = float(error_deadband)
 
     def clear_samples(self, clear_integral=False):
         """Clear the samples values and timestamp to restart PID from clean state after
@@ -148,7 +156,7 @@ class PID:
             self._integral = 0.0
 
     def calc(
-        self, input_val, set_point, input_time=None, last_input_time=None, ext_temp=None
+        self, input_val, set_point, input_time=None, last_input_time=None, external=0.0
     ):
         """Adjusts and holds the given setpoint.
 
@@ -157,7 +165,7 @@ class PID:
             set_point (float): The target value.
             input_time (float): The timestamp in seconds of the input value to compute dt.
             last_input_time (float): The timestamp in seconds of the previous input value to compute dt.
-            ext_temp (float): The outdoor temperature value.
+            external (float): The external temperature compensation computed by the thermostat.
 
         Returns:
             A tuple of (output, changed_flag). Output is the raw sum (clamping handled downstream).
@@ -174,8 +182,10 @@ class PID:
         self._last_set_point = self._set_point
         self._set_point = set_point
 
-        # Compute all the working error variables
+        # Compute working error variables
         self._error = set_point - input_val
+        if abs(self._error) <= self._error_deadband:
+            self._error = 0.0
         if self._last_input is not None:
             self._input_diff = self._input - self._last_input
         else:
@@ -187,50 +197,16 @@ class PID:
             self._dt = self._input_time - self._last_input_time
         else:
             self._dt = 0
-        if ext_temp is not None:
-            self._dext = set_point - ext_temp
-        else:
-            self._dext = 0
 
-        # Feedforward compensation value for external temperature
-        self._external = self._Ke * self._dext
+        # Store external feedforward passed directly from climate component
+        self._external = float(external) if external is not None else 0.0
 
-        # Anti-windup clamping: evaluate saturation on total output (including external compensation)
-        total_last_output = self._last_output + self._external
-        saturated_high = total_last_output >= self._out_max
-        saturated_low = total_last_output <= self._out_min
-
-        # Neutral point for the integral is -self._external (so that I + E = 0 when P = D = 0)
-        neutral_i = -self._external
-        winding_up_high = (
-            saturated_high and self._error > 0 and self._integral >= neutral_i
-        )
-        winding_up_low = (
-            saturated_low and self._error < 0 and self._integral <= neutral_i
-        )
-
-        if not (winding_up_high or winding_up_low) and self._dt > 0:
-            if self._last_error is not None:
-                # Trapezoidal rule (#329): average error over the elapsed interval
-                effective_error = 0.5 * (self._error + self._last_error)
-            else:
-                effective_error = self._error
-            self._integral += self._Ki * effective_error * self._dt
-        if self._Ki:
-            # Clamp integral term taking external compensation into account
-            i_min = self._out_min - self._external
-            i_max = self._out_max - self._external
-            self._integral = max(min(self._integral, i_max), i_min)
-
-        # Proportional term
+        # 1. Compute P and D terms for the current instant
         self._proportional = self._Kp * self._error
 
-        # Derivative term calculated on input to prevent derivative kick
         if self._Kd and self._dt > 0 and self._last_input is not None:
             raw_derivative = -(self._Kd * self._input_diff) / self._dt
-
             if self._derivative_filter > 0:
-                # Calculate EMA smoothing factor alpha = dt / (tau + dt)
                 alpha = self._dt / (self._derivative_filter + self._dt)
                 self._derivative = (
                     1.0 - alpha
@@ -240,8 +216,46 @@ class PID:
         else:
             self._derivative = 0.0
 
-        # Compute raw PID Output (downstream climate component handles final output clamping)
-        self._output = self._proportional + self._integral + self._derivative
+        # 2. Evaluate total unclamped control output with CURRENT integral
+        total_output_unclamped = (
+            self._proportional + self._integral + self._derivative + self._external
+        )
+
+        # 3. Anti-windup check on total output
+        saturated_high = total_output_unclamped >= self._out_max
+        saturated_low = total_output_unclamped <= self._out_min
+
+        # Freeze integral accumulation if output is saturated in the direction of the error
+        winding_up_high = saturated_high and self._error > 0
+        winding_up_low = saturated_low and self._error < 0
+
+        # 4. Conditionally update integral
+        if not (winding_up_high or winding_up_low) and self._dt > 0:
+            if self._last_error is not None:
+                effective_error = 0.5 * (self._error + self._last_error)
+            else:
+                effective_error = self._error
+            self._integral += self._Ki * effective_error * self._dt
+
+        # 5. Apply mode-dependent integral bounds (out_min - E <= I <= out_max - E)
+        if self._allow_negative_integral:
+            i_min = self.out_min - self._external
+            i_max = self.out_max - self._external
+        else:
+            i_min = self.out_min
+            i_max = self.out_max
+
+        if i_min > i_max:
+            i_min, i_max = i_max, i_min
+
+        if self._Ki:
+            self._integral = max(min(self._integral, i_max), i_min)
+
+        # 6. Final PID Output
+        output = self._proportional + self._integral + self._derivative
+        out_min = self.out_min - self._external
+        out_max = self.out_max - self._external
+        self._output = max(out_min, min(output, out_max))
         self._last_error = self._error
         return self._output, True
 

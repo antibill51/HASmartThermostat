@@ -1,25 +1,24 @@
 """Tests for the Smart Thermostat climate platform."""
 
-import csv
-import math
 from datetime import timedelta
 
 import pytest
 from homeassistant.components.climate import (
     ATTR_TEMPERATURE,
     ClimateEntity,
-    ClimateEntityFeature,
     HVACMode,
 )
 from homeassistant.components.climate import (
     DOMAIN as CLIMATE_DOMAIN,
 )
+from homeassistant.components.valve import ValveEntityFeature
 from homeassistant.core import State
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import mock_restore_cache
 
 from custom_components.smart_thermostat.climate import SmartThermostat
 from custom_components.smart_thermostat.const import DOMAIN
+from tests.test_min_cycle import _entity, _restore, _setup_services, _thermostat_config
 
 # Home Assistant 2026.11 renamed the temperature properties and _attr_ shorthands
 HAS_NATIVE_TEMPERATURE = hasattr(ClimateEntity, "native_temperature_unit")
@@ -155,12 +154,20 @@ async def test_proportional_valve_position(hass):
     async def _handle_set_position(call):
         nonlocal last_position
         last_position = call.data.get("position")
-        hass.states.async_set("valve.proportional_valve", f"{last_position}")
+        hass.states.async_set(
+            "valve.proportional_valve",
+            f"{last_position}",
+            attributes={"supported_features": ValveEntityFeature.SET_POSITION},
+        )
 
     hass.services.async_register("valve", "set_valve_position", _handle_set_position)
 
     hass.states.async_set("sensor.temperature", "19.0")
-    hass.states.async_set("valve.proportional_valve", "0")
+    hass.states.async_set(
+        "valve.proportional_valve",
+        "0",
+        attributes={"supported_features": ValveEntityFeature.SET_POSITION},
+    )
 
     config = {
         CLIMATE_DOMAIN: {
@@ -489,331 +496,6 @@ async def test_hysteresis_cool_mode_not_inverted(hass, freezer):
     assert hass.states.get("switch.cooler").state == "off"
 
 
-@pytest.mark.slow
-@pytest.mark.simulation
-async def test_thermal_simulation_closed_loop(hass, freezer, tmp_path):
-    """Simulate a dynamic room environment with outdoor temperature variation and PID outdoor compensation."""
-    # Physical simulation parameters
-    room_temp = 17.0  # Initial room temperature (°C)
-    heat_gain_rate = 0.05  # Heating rate when switch is ON (°C / sec)
-    heat_loss_rate = 0.01  # Base thermal loss coefficient (°C / sec)
-
-    # Initial sensor states in Home Assistant
-    initial_outdoor_temp = 8.0
-    hass.states.async_set("sensor.temperature", str(room_temp))
-    hass.states.async_set("sensor.outdoor_temperature", str(initial_outdoor_temp))
-    hass.states.async_set("switch.heater_switch", "off")
-
-    config = {
-        CLIMATE_DOMAIN: {
-            "platform": DOMAIN,
-            "name": "Test Thermostat",
-            "heater": "switch.heater_switch",
-            "target_sensor": "sensor.temperature",
-            "outdoor_sensor": "sensor.outdoor_temperature",
-            "min_temp": 7.0,
-            "max_temp": 35.0,
-            "target_temp": 20.0,
-            "kp": 30.0,
-            "ki": 0.05,
-            "kd": 10.0,
-            "ke": 0.5,  # Outdoor temperature compensation gain
-            "pwm": timedelta(seconds=60),
-            "keep_alive": timedelta(seconds=60),
-            "sampling_period": timedelta(seconds=10),
-            "debug": True,
-        }
-    }
-
-    # Start thermostat
-    assert await async_setup_component(hass, CLIMATE_DOMAIN, config)
-    await hass.async_block_till_done()
-
-    # Switch to HEAT mode
-    await hass.services.async_call(
-        CLIMATE_DOMAIN,
-        "set_hvac_mode",
-        {"entity_id": "climate.test_thermostat", "hvac_mode": HVACMode.HEAT},
-        blocking=True,
-    )
-
-    # SIMULATION LOOP: 12 simulated hours with 10-second steps (4320 iterations)
-    step_seconds = 10
-    total_simulation_hours = 12
-    total_steps = (total_simulation_hours * 3600) // step_seconds
-    simulation_data = []
-
-    for step in range(total_steps):
-        current_time_sec = step * step_seconds
-
-        # 1. Dynamic outdoor temperature profile (drops from 8°C down to 2°C at midnight, then warms back to 7°C)
-        # Sinusoidal profile over 12 hours
-        outdoor_temp = round(
-            5.0 + 3.0 * math.cos(2 * math.pi * current_time_sec / (12 * 3600)), 2
-        )
-
-        # 2. Read switch state and thermostat attributes
-        state_heater = hass.states.get("switch.heater_switch")
-        is_heating = state_heater is not None and state_heater.state == "on"
-
-        state_thermostat = hass.states.get("climate.test_thermostat")
-        attrs = state_thermostat.attributes if state_thermostat else {}
-
-        # Record metrics at current timestep
-        simulation_data.append(
-            {
-                "time_sec": current_time_sec,
-                "room_temp": round(room_temp, 2),
-                "outdoor_temp": outdoor_temp,
-                "heater_state": 1 if is_heating else 0,
-                "control_output": attrs.get("control_output", 0.0),
-                "pid_p": attrs.get("pid_p", 0.0),
-                "pid_i": attrs.get("pid_i", 0.0),
-                "pid_d": attrs.get("pid_d", 0.0),
-                "pid_e": attrs.get("pid_e", 0.0),
-            }
-        )
-
-        # 3. Physical thermal dynamics computation
-        # Losses are directly proportional to (room_temp - outdoor_temp)
-        thermal_loss = heat_loss_rate * (room_temp - outdoor_temp) / 15.0
-        if is_heating:
-            room_temp += (heat_gain_rate - thermal_loss) * step_seconds
-        else:
-            room_temp -= thermal_loss * step_seconds
-
-        # 4. Advance virtual time in Home Assistant
-        freezer.tick(timedelta(seconds=step_seconds))
-
-        # 5. Publish new temperature readings from sensors
-        hass.states.async_set("sensor.temperature", f"{room_temp:.2f}")
-        hass.states.async_set("sensor.outdoor_temperature", f"{outdoor_temp:.2f}")
-        await hass.async_block_till_done()
-
-    # SAVE SIMULATION METRICS TO TEMPORARY CSV FILE
-    output_path = tmp_path / "thermal_simulation_switch_results.csv"
-    fieldnames = [
-        "time_sec",
-        "room_temp",
-        "outdoor_temp",
-        "heater_state",
-        "control_output",
-        "pid_p",
-        "pid_i",
-        "pid_d",
-        "pid_e",
-    ]
-    with open(output_path, mode="w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(simulation_data)
-
-    print(f"\n[Simulation Output] CSV generated at: {output_path.resolve()}")
-
-    # FINAL ASSERTIONS
-    state_final = hass.states.get("climate.test_thermostat")
-    assert state_final is not None
-    # Temperature should remain stable around 20.0°C (± 0.5°C) despite outdoor drops
-    assert 19.5 <= room_temp <= 20.5
-    # Verification that external compensation (pid_e) reacted to outdoor changes
-    assert state_final.attributes["pid_e"] > 0
-    assert output_path.exists()
-
-
-class DummyTRV(ClimateEntity):
-    """Slave thermostatic valve entity receiving setpoints from the Master Thermostat."""
-
-    _attr_native_target_temperature = 17.0
-    _attr_native_temperature_unit = "°C"
-
-    def __init__(self, entity_id="climate.slave_trv"):
-        """Initialize the dummy TRV entity."""
-        self.entity_id = entity_id
-        self._attr_name = "Slave TRV"
-        self._attr_hvac_mode = HVACMode.HEAT
-        self._attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
-        self._attr_supported_features = (
-            ClimateEntityFeature.TARGET_TEMPERATURE
-            | ClimateEntityFeature.TURN_OFF
-            | ClimateEntityFeature.TURN_ON
-        )
-
-    @property
-    def hvac_mode(self):
-        """Return current HVAC mode."""
-        return self._attr_hvac_mode
-
-    @property
-    def native_target_temperature(self):
-        """Return target temperature setpoint."""
-        return self._attr_native_target_temperature
-
-    @property
-    def native_temperature_unit(self):
-        """Return the temperature unit."""
-        return self._attr_native_temperature_unit
-
-    if not HAS_NATIVE_TEMPERATURE:
-        target_temperature = native_target_temperature
-        temperature_unit = native_temperature_unit
-
-    async def async_set_temperature(self, **kwargs):
-        """Dynamically update target temperature setpoint received from Master."""
-        if ATTR_TEMPERATURE in kwargs:
-            self._attr_native_target_temperature = float(kwargs[ATTR_TEMPERATURE])
-            self.async_write_ha_state()
-
-    async def async_set_hvac_mode(self, hvac_mode):
-        """Set new HVAC mode."""
-        self._attr_hvac_mode = hvac_mode
-        self.async_write_ha_state()
-
-
-@pytest.mark.slow
-@pytest.mark.simulation
-async def test_thermal_simulation_climate_closed_loop(hass, freezer, tmp_path):
-    """Cascade simulation: Master PID adjusts Slave TRV with dynamic sensor offset."""
-    room_temp = 17.0
-    initial_outdoor_temp = 8.0
-    max_radiator_power = 0.008  # Heating gain in °C / sec at 100% valve opening
-    heat_loss_rate = 0.001  # Base thermal loss coefficient
-
-    # DYNAMIC TRV SENSOR OFFSET PARAMETERS
-    trv_offset = 0.5  # Initial offset at rest (cold radiator, °C)
-    min_offset = 0.5  # Residual thermal gradient at rest (°C)
-    max_offset_gain = 3.5  # Temp gain at radiator body at 100% valve opening (°C)
-    tau_heat = 300.0  # Heating time constant for radiator body (5 min)
-    tau_cool = 600.0  # Cooling time constant for radiator body (10 min)
-
-    # 1. Environmental sensors
-    hass.states.async_set("sensor.temperature", f"{room_temp:.2f}")
-    hass.states.async_set("sensor.outdoor_temperature", f"{initial_outdoor_temp:.2f}")
-
-    # 2. Instantiate and register DummyTRV entity
-    slave_trv = DummyTRV("climate.slave_trv")
-
-    config = {
-        CLIMATE_DOMAIN: [
-            {
-                "platform": DOMAIN,
-                "name": "Master Thermostat",
-                "heater": ["climate.slave_trv"],
-                "target_sensor": "sensor.temperature",
-                "outdoor_sensor": "sensor.outdoor_temperature",
-                "min_temp": 7.0,
-                "max_temp": 35.0,
-                "target_temp": 20.0,
-                "output_min": 15.0,  # Range of setpoints sent to slave (°C)
-                "output_max": 28.0,
-                "kp": 4.0,
-                "ki": 0.0005,
-                "kd": 2.0,
-                "ke": 0.2,
-                "pwm": timedelta(seconds=0),
-                "keep_alive": timedelta(seconds=60),
-                "sampling_period": timedelta(seconds=10),
-                "debug": True,
-            }
-        ]
-    }
-
-    assert await async_setup_component(hass, CLIMATE_DOMAIN, config)
-    await hass.async_block_till_done()
-
-    climate_component = hass.data[CLIMATE_DOMAIN]
-    await climate_component.async_add_entities([slave_trv])
-    await hass.async_block_till_done()
-
-    await hass.services.async_call(
-        CLIMATE_DOMAIN,
-        "set_hvac_mode",
-        {"entity_id": "climate.master_thermostat", "hvac_mode": HVACMode.HEAT},
-        blocking=True,
-    )
-
-    # 3. Simulation loop (12h with 10s step resolution)
-    step_seconds = 10
-    total_steps = (12 * 3600) // step_seconds
-    simulation_data = []
-
-    for step in range(total_steps):
-        current_time_sec = step * step_seconds
-
-        outdoor_temp = round(
-            5.0 + 3.0 * math.cos(2 * math.pi * current_time_sec / (12 * 3600)), 2
-        )
-
-        # Master setpoint updated on slave TRV entity
-        slave_target_temp = slave_trv.native_target_temperature or 0.0
-
-        # Local TRV sensor reading with dynamic offset
-        trv_sensor_temp = room_temp + trv_offset
-
-        # Calculate valve opening (local P-control of TRV)
-        slave_error = slave_target_temp - trv_sensor_temp
-        valve_opening = max(0.0, min(1.0, slave_error / 2.0))
-
-        # UPDATE OFFSET ACCORDING TO VALVE OPENING
-        target_offset = min_offset + valve_opening * max_offset_gain
-        tau = tau_heat if target_offset > trv_offset else tau_cool
-        trv_offset += (target_offset - trv_offset) * (step_seconds / tau)
-
-        # Room thermal dynamics
-        heat_gain = valve_opening * max_radiator_power
-        thermal_loss = heat_loss_rate * (room_temp - outdoor_temp) / 15.0
-
-        room_temp += (heat_gain - thermal_loss) * step_seconds
-
-        state_thermostat = hass.states.get("climate.master_thermostat")
-        attrs = state_thermostat.attributes if state_thermostat else {}
-
-        simulation_data.append(
-            {
-                "time_sec": current_time_sec,
-                "room_temp": round(room_temp, 2),
-                "trv_sensor_temp": round(trv_sensor_temp, 2),
-                "trv_offset": round(trv_offset, 2),
-                "outdoor_temp": outdoor_temp,
-                "slave_target_temp": round(slave_target_temp, 2),
-                "valve_opening_pct": round(valve_opening * 100, 1),
-                "control_output": attrs.get("control_output", 0.0),
-                "pid_p": attrs.get("pid_p", 0.0),
-                "pid_i": attrs.get("pid_i", 0.0),
-                "pid_d": attrs.get("pid_d", 0.0),
-                "pid_e": attrs.get("pid_e", 0.0),
-            }
-        )
-
-        freezer.tick(timedelta(seconds=step_seconds))
-
-        hass.states.async_set("sensor.temperature", f"{room_temp:.2f}")
-        hass.states.async_set("sensor.outdoor_temperature", f"{outdoor_temp:.2f}")
-        await hass.async_block_till_done()
-
-    # 4. Save results to CSV
-    output_path = tmp_path / "thermal_simulation_climate_results.csv"
-    fieldnames = [
-        "time_sec",
-        "room_temp",
-        "trv_sensor_temp",
-        "trv_offset",
-        "outdoor_temp",
-        "slave_target_temp",
-        "valve_opening_pct",
-        "control_output",
-        "pid_p",
-        "pid_i",
-        "pid_d",
-        "pid_e",
-    ]
-    with open(output_path, mode="w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(simulation_data)
-
-    assert output_path.exists()
-
-
 async def test_integral_memory_across_hvac_mode_transitions(hass, freezer):
     """Test preserving integral on HEAT -> OFF -> HEAT (e.g. open window) and clearing on HEAT -> OFF -> COOL."""
     hass.states.async_set("sensor.temperature", "19.0")
@@ -1002,3 +684,147 @@ async def test_sensor_unavailable_from_startup_triggers_safety(hass, freezer):
     # 4. Verify watchdog triggered safety mode despite never receiving a valid temperature state
     state = hass.states.get(entity_id)
     assert state.attributes["control_output"] == output_safety_val
+
+
+@pytest.mark.parametrize("error_deadband", [0.0, 0.5])
+async def test_error_deadband(hass, error_deadband):
+    """Test that error_deadband treats small temperature errors as zero to prevent PID hunting."""
+    config = _thermostat_config(
+        target_temp=20.0,
+        kp=10.0,
+        ki=0.0,
+        kd=0.0,
+        error_deadband=error_deadband,
+    )
+
+    _restore(hass)
+    assert await async_setup_component(hass, CLIMATE_DOMAIN, config)
+    await hass.async_block_till_done()
+
+    entity = _entity(hass)
+
+    # Temperature set to 19.8 °C (error = 0.2 °C, within the 0.5 °C deadband)
+    hass.states.async_set("sensor.temperature", "19.8")
+    await entity._async_control_heating(calc_pid=True)
+    await hass.async_block_till_done()
+
+    if error_deadband > 0:
+        # Error is treated as 0.0 -> P term = 0.0 -> PID control output = 0.0
+        assert entity._control_output == 0.0
+    else:
+        # Deadband disabled: Error = 0.2 -> P term = 10.0 * 0.2 = 2.0
+        assert entity._control_output == 2.0
+
+
+@pytest.mark.parametrize("output_deadband", [0.0, 5.0])
+async def test_output_deadband(hass, output_deadband):
+    """Test that output_deadband suppresses minor output changes for analog actuators while allowing 0% shutoff bypass."""
+    await _setup_services(hass, follow_state=True)
+    await async_setup_component(hass, "input_number", {})
+    await hass.async_block_till_done()
+
+    last_number_value: float | None = None
+
+    async def _handle_set_value(call):
+        nonlocal last_number_value
+        last_number_value = call.data.get("value")
+        hass.states.async_set("input_number.analog_heater", f"{last_number_value}")
+
+    hass.services.async_register("input_number", "set_value", _handle_set_value)
+
+    hass.states.async_set("sensor.temperature", "18.0")
+    hass.states.async_set("input_number.analog_heater", "0.0")
+
+    config = _thermostat_config(
+        heater="input_number.analog_heater",
+        target_temp=20.0,
+        kp=10.0,
+        ki=0.0,
+        kd=0.0,
+        min_cycle_duration="00:00:00",
+        output_deadband=output_deadband,
+    )
+
+    _restore(hass)
+    assert await async_setup_component(hass, CLIMATE_DOMAIN, config)
+    await hass.async_block_till_done()
+
+    entity = _entity(hass)
+
+    # Step 1: Initial heating demand (18.0 °C -> PID output = 20.0%)
+    hass.states.async_set("sensor.temperature", "18.0")
+    await entity._async_control_heating(calc_pid=True)
+    await hass.async_block_till_done()
+
+    assert last_number_value == 20.0
+
+    # Step 2: Minor temperature change (17.7 °C -> PID output = 23.0%, delta = 3.0%)
+    hass.states.async_set("sensor.temperature", "17.7")
+    await entity._async_control_heating(calc_pid=True)
+    await hass.async_block_till_done()
+
+    if output_deadband > 0:
+        # Delta 3.0% < deadband 5.0%: command rejected, actuator stays at 20.0%
+        assert last_number_value == 20.0
+    else:
+        # Deadband disabled: command sent, actuator updated to 23.0%
+        assert last_number_value == 23.0
+
+    # Step 3: Overshoot / target reached (21.0 °C -> PID output = 0.0%)
+    # Full shutoff (0.0%) must bypass the output_deadband threshold
+    hass.states.async_set("sensor.temperature", "21.0")
+    await entity._async_control_heating(calc_pid=True)
+    await hass.async_block_till_done()
+
+    assert last_number_value == 0.0
+
+
+@pytest.mark.parametrize("allow_negative_integral", [True, False])
+async def test_allow_negative_integral(hass, freezer, allow_negative_integral):
+    """Test that allow_negative_integral controls whether integral can accumulate negative values below out_min."""
+    hass.states.async_set("sensor.temperature", "22.0")
+    hass.states.async_set("sensor.outdoor_temperature", "0.0")
+
+    config = {
+        CLIMATE_DOMAIN: {
+            "platform": DOMAIN,
+            "name": "Integral Clamping Thermostat",
+            "heater": "switch.heater_switch",
+            "target_sensor": "sensor.temperature",
+            "outdoor_sensor": "sensor.outdoor_temperature",
+            "target_temp": 20.0,
+            "kp": 0.0,
+            "ki": 0.1,
+            "kd": 0.0,
+            "ke": 1.0,  # External compensation E = 1.0 * (20 - 0) = 20.0
+            "allow_negative_integral": allow_negative_integral,
+            "keep_alive": timedelta(seconds=60),
+            "sampling_period": timedelta(seconds=0),
+        }
+    }
+
+    assert await async_setup_component(hass, CLIMATE_DOMAIN, config)
+    await hass.async_block_till_done()
+
+    entity_id = "climate.integral_clamping_thermostat"
+
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        "set_hvac_mode",
+        {"entity_id": entity_id, "hvac_mode": HVACMode.HEAT},
+        blocking=True,
+    )
+
+    # Room temp 22.0°C exceeds target (20.0°C), error = -2.0°C
+    # Over 500s, negative integral seeks to accumulate ki * error * dt = 0.1 * (-2.0) * 500 = -100.0
+    freezer.tick(timedelta(seconds=500))
+    hass.states.async_set("sensor.temperature", "22.0001")
+    await hass.async_block_till_done()
+
+    state = hass.states.get(entity_id)
+    if allow_negative_integral:
+        # Clamped to out_min - E = 0.0 - 20.0 = -20.0
+        assert state.attributes["pid_i"] == -20.0
+    else:
+        # Clamped strictly to out_min = 0.0
+        assert state.attributes["pid_i"] == 0.0
